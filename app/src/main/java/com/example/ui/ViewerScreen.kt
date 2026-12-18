@@ -1,5 +1,9 @@
 package com.example.ui
 
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,15 +17,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import com.example.utils.PrefsManager
 
 @Composable
 fun ViewerScreen(onExit: () -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val mainId = PrefsManager.getMainId(context)
     val verifierCode = PrefsManager.getVerifier(context)
 
@@ -130,34 +138,60 @@ fun ViewerScreen(onExit: () -> Unit) {
                     }
                 }
             } else {
-                // Center Video Stream Feed & Controls
+                // Real Camera Preview View for Live Transmission Stream
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(360.dp)
-                        .background(Color.DarkGray),
+                        .background(Color.Black),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = "Live View",
-                            tint = neonGreen,
-                            modifier = Modifier.size(64.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
+                    AndroidView(
+                        factory = { ctx ->
+                            PreviewView(ctx).apply {
+                                scaleType = PreviewView.ScaleType.FILL_CENTER
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        update = { previewView ->
+                            val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                            cameraProviderFuture.addListener({
+                                val cameraProvider = cameraProviderFuture.get()
+                                val preview = Preview.Builder().build().also {
+                                    it.setSurfaceProvider(previewView.surfaceProvider)
+                                }
+                                val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+                                try {
+                                    cameraProvider.unbindAll()
+                                    cameraProvider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        cameraSelector,
+                                        preview
+                                    )
+                                } catch (exc: Exception) {
+                                    exc.printStackTrace()
+                                }
+                            }, ContextCompat.getMainExecutor(context))
+                        }
+                    )
+
+                    // Overlay status info
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                    ) {
                         Text(
-                            text = "CONECTADO A $targetCodeInput",
+                            text = "LIVE: $targetCodeInput",
                             color = neonGreen,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 14.sp
+                            fontSize = 12.sp
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = if (isBackgroundRecordingActive) "Grabación 15min ACTIVA" else "Grabación en segundo plano INACTIVA",
+                            text = if (isBackgroundRecordingActive) "REC 15min ACTIVE" else "STANDBY",
                             color = if (isBackgroundRecordingActive) neonRed else Color.LightGray,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp
+                            fontSize = 10.sp
                         )
                     }
                 }
